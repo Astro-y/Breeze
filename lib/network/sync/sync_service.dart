@@ -69,21 +69,27 @@ Future<void> autoSync(
     return;
   }
 
-  await runComicSync(adapter, passphrase: state.syncSetting.encryptionKey);
+  try {
+    await runComicSync(adapter, passphrase: state.syncSetting.encryptionKey);
 
-  // 同步后重新加载追更列表，确保内存状态与数据库一致。
-  await comicFollowCubit?.loadFromDatabase();
+    // 同步后重新加载追更列表，确保内存状态与数据库一致。
+    await comicFollowCubit?.loadFromDatabase();
 
-  if (!state.syncSetting.syncSettings && !state.syncSetting.syncPlugins) {
-    logger.d('设置同步和插件同步均未启用，跳过配置同步');
-    return;
+    if (!state.syncSetting.syncSettings && !state.syncSetting.syncPlugins) {
+      logger.d('设置同步和插件同步均未启用，跳过配置同步');
+      return;
+    }
+
+    await _syncSettings(
+      adapter,
+      globalSettingCubit: globalSettingCubit,
+      currentGlobalSetting: state,
+    );
+  } finally {
+    if (adapter is S3SyncService) {
+      adapter.close();
+    }
   }
-
-  await _syncSettings(
-    adapter,
-    globalSettingCubit: globalSettingCubit,
-    currentGlobalSetting: state,
-  );
 }
 
 /// 手动上传：漫画数据按本机覆盖云端；设置/插件按逐项同步逻辑合并后上传。
@@ -100,30 +106,36 @@ Future<void> manualUploadToCloud({
     throw StateError('未配置同步服务，请先选择并配置 WebDAV 或 S3');
   }
 
-  final passphrase = state.syncSetting.encryptionKey;
-  if (!forceOverwrite) {
-    // 先确认现有云端数据能解密；失败时交给 UI 提示，不能静默覆盖。
-    await ComicSyncCore.verifyRemoteComicDecryptable(
-      adapter,
-      passphrase: passphrase,
-    );
+  try {
+    final passphrase = state.syncSetting.encryptionKey;
+    if (!forceOverwrite) {
+      // 先确认现有云端数据能解密；失败时交给 UI 提示，不能静默覆盖。
+      await ComicSyncCore.verifyRemoteComicDecryptable(
+        adapter,
+        passphrase: passphrase,
+      );
+      if (state.syncSetting.syncSettings || state.syncSetting.syncPlugins) {
+        await _verifyRemoteSettingsDecryptable(adapter, passphrase: passphrase);
+      }
+    }
+
+    await uploadComicData(adapter, passphrase: passphrase);
     if (state.syncSetting.syncSettings || state.syncSetting.syncPlugins) {
-      await _verifyRemoteSettingsDecryptable(adapter, passphrase: passphrase);
+      await _syncSettings(
+        adapter,
+        globalSettingCubit: globalSettingCubit,
+        currentGlobalSetting: state,
+        overwriteRemote: forceOverwrite,
+      );
+    }
+
+    // 同步后重新加载追更列表，确保内存状态与数据库一致。
+    await comicFollowCubit?.loadFromDatabase();
+  } finally {
+    if (adapter is S3SyncService) {
+      adapter.close();
     }
   }
-
-  await uploadComicData(adapter, passphrase: passphrase);
-  if (state.syncSetting.syncSettings || state.syncSetting.syncPlugins) {
-    await _syncSettings(
-      adapter,
-      globalSettingCubit: globalSettingCubit,
-      currentGlobalSetting: state,
-      overwriteRemote: forceOverwrite,
-    );
-  }
-
-  // 同步后重新加载追更列表，确保内存状态与数据库一致。
-  await comicFollowCubit?.loadFromDatabase();
 }
 
 /// 手动下载：漫画数据合并到本机；设置/插件按逐项同步逻辑应用较新值。
@@ -139,19 +151,25 @@ Future<void> manualDownloadFromCloud({
     throw StateError('未配置同步服务，请先选择并配置 WebDAV 或 S3');
   }
 
-  await downloadComicData(adapter, passphrase: state.syncSetting.encryptionKey);
-  if (state.syncSetting.syncSettings || state.syncSetting.syncPlugins) {
-    await _syncSettings(
-      adapter,
-      globalSettingCubit: globalSettingCubit,
-      currentGlobalSetting: state,
-      uploadMerged: false,
-      cleanupRemote: false,
-    );
-  }
+  try {
+    await downloadComicData(adapter, passphrase: state.syncSetting.encryptionKey);
+    if (state.syncSetting.syncSettings || state.syncSetting.syncPlugins) {
+      await _syncSettings(
+        adapter,
+        globalSettingCubit: globalSettingCubit,
+        currentGlobalSetting: state,
+        uploadMerged: false,
+        cleanupRemote: false,
+      );
+    }
 
-  // 同步后重新加载追更列表，确保内存状态与数据库一致。
-  await comicFollowCubit?.loadFromDatabase();
+    // 同步后重新加载追更列表，确保内存状态与数据库一致。
+    await comicFollowCubit?.loadFromDatabase();
+  } finally {
+    if (adapter is S3SyncService) {
+      adapter.close();
+    }
+  }
 }
 
 /// 只验证云端设置文件能否用当前密钥解密，不合并、不上传。

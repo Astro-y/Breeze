@@ -92,6 +92,8 @@ Future<void> testS3Server({
     }
   } catch (e) {
     throw Exception('S3 连接失败: $e');
+  } finally {
+    minio.close();
   }
 }
 

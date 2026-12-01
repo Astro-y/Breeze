@@ -45,7 +45,8 @@ dependencies:
   connectivity_plus: ^7.1.0 # 网络: 状态监听
   html: ^0.15.5+1 # 网络: HTML 解析
   flutter_socks_proxy: ^0.0.3 # 网络: SOCKS5 代理配置
-  minio: ^3.5.8 # 网络: 对象存储
+  minio:
+    path: third_party/minio
   typed_data: ^1.4.0 # 类型扩展
 
   # 数据模型与本地存储

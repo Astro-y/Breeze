@@ -8,14 +8,12 @@ import 'package:zephyr/network/sync/comic_sync_core.dart';
 import 'package:zephyr/main.dart';
 
 class S3SyncService implements ComicSyncRemoteAdapter {
-  S3SyncService(this._settings) : _minio = _createMinio(_settings) {
-    if (!isConfigured(_settings)) {
-      throw Exception('S3 配置不完整');
-    }
-  }
+  S3SyncService(this._settings) : _minio = _createMinio(_settings);
 
   final GlobalSettingState _settings;
   final Minio _minio;
+
+  void close() => _minio.close();
 
   static bool isConfigured(GlobalSettingState settings) {
     return settings.syncSetting.s3Setting.endpoint.trim().isNotEmpty &&
@@ -207,6 +205,9 @@ class S3SyncService implements ComicSyncRemoteAdapter {
 }
 
 Minio _createMinio(GlobalSettingState settings) {
+  if (!S3SyncService.isConfigured(settings)) {
+    throw Exception('S3 配置不完整');
+  }
   final resolved = _resolveEndpoint(
     settings.syncSetting.s3Setting.endpoint,
     settings.syncSetting.s3Setting.port,
